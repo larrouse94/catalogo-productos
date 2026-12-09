@@ -108,6 +108,9 @@ pipeline {
                         // Si un ticket no existe en Jira, se lista sin título y no se comenta.
                         // Un fallo de Jira no hace fallar el despliegue.
                         env.TICKETS_DETALLE = sh(returnStdout: true, script: '''
+                            # Jenkins para el script al primer error; aquí no queremos eso:
+                            # si Jira falla, el despliegue ya está hecho y debe seguir siendo correcto.
+                            set +e
                             RESPUESTA=$(mktemp)
                             for T in $TICKETS; do
                               CODIGO=$(curl -s -o "$RESPUESTA" -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
