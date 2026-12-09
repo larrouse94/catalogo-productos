@@ -33,6 +33,9 @@ public class ProductoService {
         }
         Producto producto = new Producto(request.sku(), request.nombre(),
                 request.descripcion(), request.precio());
+        if (request.stock() != null) {
+            producto.setStock(request.stock());
+        }
         if (request.activo() != null) {
             producto.setActivo(request.activo());
         }
@@ -49,6 +52,9 @@ public class ProductoService {
         producto.setNombre(request.nombre());
         producto.setDescripcion(request.descripcion());
         producto.setPrecio(request.precio());
+        if (request.stock() != null) {
+            producto.setStock(request.stock());
+        }
         if (request.activo() != null) {
             producto.setActivo(request.activo());
         }

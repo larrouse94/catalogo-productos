@@ -33,6 +33,9 @@ public class Producto {
     private BigDecimal precio;
 
     @Column(nullable = false)
+    private int stock = 0;
+
+    @Column(nullable = false)
     private boolean activo = true;
 
     @Column(name = "creado_en", nullable = false, updatable = false)
@@ -73,6 +76,8 @@ public class Producto {
     public void setDescripcion(String descripcion) { this.descripcion = descripcion; }
     public BigDecimal getPrecio() { return precio; }
     public void setPrecio(BigDecimal precio) { this.precio = precio; }
+    public int getStock() { return stock; }
+    public void setStock(int stock) { this.stock = stock; }
     public boolean isActivo() { return activo; }
     public void setActivo(boolean activo) { this.activo = activo; }
     public OffsetDateTime getCreadoEn() { return creadoEn; }
