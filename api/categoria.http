@@ -1,0 +1,28 @@
+### Listar categorías
+GET http://localhost:8082/api/categorias
+
+### Obtener una
+GET http://localhost:8082/api/categorias/1
+
+### Crear
+POST http://localhost:8082/api/categorias
+Content-Type: application/json
+
+{
+  "nombre": "Periféricos",
+  "descripcion": "Teclados, ratones y similares",
+  "activa": true
+}
+
+### Actualizar
+PUT http://localhost:8082/api/categorias/1
+Content-Type: application/json
+
+{
+  "nombre": "Periféricos y accesorios",
+  "descripcion": "Teclados, ratones, webcams",
+  "activa": true
+}
+
+### Borrar
+DELETE http://localhost:8082/api/categorias/1
