@@ -64,4 +64,15 @@ class ProductoControllerTest {
                                 """))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void devuelveElProductoDeEjemplo() throws Exception {
+        when(service.ejemplo()).thenReturn(new ProductoResponse(
+                0L, "DEMO-001", "Producto de ejemplo", null, new BigDecimal("19.99"), 10, true, null, null));
+
+        mockMvc.perform(get("/api/productos/ejemplo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sku").value("DEMO-001"))
+                .andExpect(jsonPath("$.stock").value(10));
+    }
 }

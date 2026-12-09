@@ -1,6 +1,9 @@
 ### Listar productos
 GET http://localhost:8082/api/productos
 
+### Producto de ejemplo (ficticio)
+GET http://localhost:8082/api/productos/ejemplo
+
 ### Obtener uno
 GET http://localhost:8082/api/productos/1
 

@@ -31,6 +31,11 @@ public class ProductoController {
         return service.listar();
     }
 
+    @GetMapping("/ejemplo")
+    public ProductoResponse ejemplo() {
+        return service.ejemplo();
+    }
+
     @GetMapping("/{id}")
     public ProductoResponse obtener(@PathVariable Long id) {
         return service.obtener(id);
