@@ -1,0 +1,70 @@
+package com.ejemplo.catalogo.producto;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@Transactional(readOnly = true)
+public class ProductoService {
+
+    private final ProductoRepository repository;
+
+    public ProductoService(ProductoRepository repository) {
+        this.repository = repository;
+    }
+
+    public List<ProductoResponse> listar() {
+        return repository.findAll(Sort.by("id")).stream()
+                .map(ProductoResponse::desde)
+                .toList();
+    }
+
+    public ProductoResponse obtener(Long id) {
+        return ProductoResponse.desde(buscar(id));
+    }
+
+    @Transactional
+    public ProductoResponse crear(ProductoRequest request) {
+        if (repository.existsBySku(request.sku())) {
+            throw new SkuDuplicadoException(request.sku());
+        }
+        Producto producto = new Producto(request.sku(), request.nombre(),
+                request.descripcion(), request.precio());
+        if (request.activo() != null) {
+            producto.setActivo(request.activo());
+        }
+        return ProductoResponse.desde(repository.save(producto));
+    }
+
+    @Transactional
+    public ProductoResponse actualizar(Long id, ProductoRequest request) {
+        Producto producto = buscar(id);
+        if (!producto.getSku().equals(request.sku()) && repository.existsBySku(request.sku())) {
+            throw new SkuDuplicadoException(request.sku());
+        }
+        producto.setSku(request.sku());
+        producto.setNombre(request.nombre());
+        producto.setDescripcion(request.descripcion());
+        producto.setPrecio(request.precio());
+        if (request.activo() != null) {
+            producto.setActivo(request.activo());
+        }
+        return ProductoResponse.desde(repository.saveAndFlush(producto));
+    }
+
+    @Transactional
+    public void eliminar(Long id) {
+        if (!repository.existsById(id)) {
+            throw new ProductoNoEncontradoException(id);
+        }
+        repository.deleteById(id);
+    }
+
+    private Producto buscar(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new ProductoNoEncontradoException(id));
+    }
+}

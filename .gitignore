@@ -1,0 +1,16 @@
+# Variables de entorno con credenciales
+.env
+
+# Compilación Java
+target/
+*.class
+
+# Sistema / IDE
+.DS_Store
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+*.log

@@ -1,0 +1,32 @@
+### Listar productos
+GET http://localhost:8082/api/productos
+
+### Obtener uno
+GET http://localhost:8082/api/productos/1
+
+### Crear
+POST http://localhost:8082/api/productos
+Content-Type: application/json
+
+{
+  "sku": "WEB-001",
+  "nombre": "Webcam Full HD",
+  "descripcion": "Webcam 1080p con micrófono",
+  "precio": 49.90
+}
+
+### Actualizar
+PUT http://localhost:8082/api/productos/1
+Content-Type: application/json
+
+{
+  "sku": "TEC-001",
+  "nombre": "Teclado mecánico RGB",
+  "precio": 84.90
+}
+
+### Borrar
+DELETE http://localhost:8082/api/productos/6
+
+### Salud de la aplicación
+GET http://localhost:8082/actuator/health
