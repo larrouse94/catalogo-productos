@@ -1,6 +1,7 @@
-# Jenkins local para practicar.
+# Jenkins local para practicar + un servidor SVN que simula el del cliente.
 # Arranque:  docker compose up -d --build   (desde la carpeta jenkins/)
-# Web:       http://localhost:8080
+# Jenkins:   http://localhost:8080
+# SVN:       svn://localhost/catalogo  (desde Jenkins: svn://svn/catalogo)
 services:
   jenkins:
     build: .
@@ -14,6 +15,22 @@ services:
     volumes:
       - jenkins_home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
+      # Carpeta de tu Mac donde Jenkins tendrá la copia de trabajo de SVN
+      - ${HOME}/svn-trabajo:/svn-trabajo
+
+  svn:
+    build: ./svn
+    container_name: svn-cliente
+    restart: unless-stopped
+    environment:
+      # Credenciales del SVN de práctica (no son secretas: solo existen en tu Mac)
+      SVN_USUARIO: ${SVN_USUARIO:-jenkins}
+      SVN_CLAVE: ${SVN_CLAVE:-svn_local_123}
+    ports:
+      - "3690:3690"
+    volumes:
+      - svn_repos:/svn
 
 volumes:
   jenkins_home:
+  svn_repos:
