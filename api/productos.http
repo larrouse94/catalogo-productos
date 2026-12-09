@@ -12,7 +12,8 @@ Content-Type: application/json
   "sku": "WEB-001",
   "nombre": "Webcam Full HD",
   "descripcion": "Webcam 1080p con micrófono",
-  "precio": 49.90
+  "precio": 49.90,
+  "stock": 10
 }
 
 ### Actualizar
@@ -22,7 +23,8 @@ Content-Type: application/json
 {
   "sku": "TEC-001",
   "nombre": "Teclado mecánico RGB",
-  "precio": 84.90
+  "precio": 84.90,
+  "stock": 30
 }
 
 ### Borrar
