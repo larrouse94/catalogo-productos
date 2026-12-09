@@ -1,6 +1,7 @@
 server:
   port: 8082
-
+password:
+  email: 12345
 spring:
   application:
     name: catalogo-api
