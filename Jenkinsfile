@@ -129,9 +129,9 @@ pipeline {
                                   "$JIRA_URL/rest/api/2/issue/$T/transitions" \
                                   | jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty')
                                 if [ -n "$ID_FINALIZAR" ]; then
+                                  TRANSICION=$(jq -n --arg id "$ID_FINALIZAR" '{transition: {id: $id}}')
                                   CODIGO_TRANSICION=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
-                                    -X POST -H 'Content-Type: application/json' \
-                                    --data "{\"transition\": {\"id\": \"$ID_FINALIZAR\"}}" \
+                                    -X POST -H 'Content-Type: application/json' --data "$TRANSICION" \
                                     "$JIRA_URL/rest/api/2/issue/$T/transitions")
                                   echo "$T: movido a Finalizada -> HTTP $CODIGO_TRANSICION" >&2
                                 else
