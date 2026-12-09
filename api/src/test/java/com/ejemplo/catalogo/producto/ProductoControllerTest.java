@@ -35,7 +35,7 @@ class ProductoControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].sku").value("TEC-001"));
     }
-
+ //
     @Test
     void devuelve404SiNoExiste() throws Exception {
         when(service.obtener(99L)).thenThrow(new ProductoNoEncontradoException(99L));
