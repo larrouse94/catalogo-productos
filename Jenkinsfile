@@ -1,7 +1,7 @@
 // Pipeline de despliegue de catalogo-productos.
 // Cada 5 minutos busca una release nueva (tag vX.Y.Z) en GitHub; si la hay:
-// compila, despliega con docker compose, comprueba la API y envía un email
-// con los tickets incluidos desde la release anterior.
+// compila, despliega con docker compose, comprueba la API, comenta en cada
+// ticket de Jira que se ha desplegado y envía un email con los tickets incluidos.
 
 pipeline {
     agent any
@@ -12,6 +12,7 @@ pipeline {
     environment {
         ULTIMO_DESPLEGADO = '/var/jenkins_home/catalogo-ultimo-desplegado.txt'
         AVISAR_A          = 'alejandro.larrosa.pinar@gmail.com'
+        JIRA_URL          = 'https://larrouse94.atlassian.net'
     }
 
     stages {
@@ -90,6 +91,46 @@ pipeline {
                 }
             }
         }
+
+        stage('Jira') {
+            when {
+                allOf {
+                    environment name: 'HAY_RELEASE', value: 'true'
+                    expression { env.TICKETS }
+                }
+            }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'jira-api',
+                                                  usernameVariable: 'JIRA_USER',
+                                                  passwordVariable: 'JIRA_TOKEN')]) {
+                    script {
+                        // Por cada ticket: lee su título y deja un comentario de despliegue.
+                        // Si un ticket no existe en Jira, se lista sin título y no se comenta.
+                        // Un fallo de Jira no hace fallar el despliegue.
+                        env.TICKETS_DETALLE = sh(returnStdout: true, script: '''
+                            RESPUESTA=$(mktemp)
+                            for T in $TICKETS; do
+                              CODIGO=$(curl -s -o "$RESPUESTA" -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
+                                "$JIRA_URL/rest/api/2/issue/$T?fields=summary")
+                              if [ "$CODIGO" = "200" ]; then
+                                echo "- $T $(jq -r '.fields.summary' "$RESPUESTA")"
+                                COMENTARIO=$(jq -n --arg texto "✅ Desplegado en la versión $TAG_NUEVO ($BUILD_URL)" '{body: $texto}')
+                                CODIGO_COMENTARIO=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
+                                  -X POST -H 'Content-Type: application/json' --data "$COMENTARIO" \
+                                  "$JIRA_URL/rest/api/2/issue/$T/comment")
+                                echo "$T: comentario en Jira -> HTTP $CODIGO_COMENTARIO" >&2
+                              else
+                                echo "- $T"
+                                echo "$T: no encontrado en Jira (HTTP $CODIGO)" >&2
+                              fi
+                            done
+                            rm -f "$RESPUESTA"
+                        ''').trim()
+                        echo "Tickets con su título:\n${env.TICKETS_DETALLE}"
+                    }
+                }
+            }
+        }
     }
 
     post {
@@ -98,7 +139,7 @@ pipeline {
                 if (env.HAY_RELEASE == 'true') {
                     sh "echo ${env.TAG_NUEVO} > ${env.ULTIMO_DESPLEGADO}"
 
-                    def tickets = env.TICKETS ? env.TICKETS.split(' ').collect { "- ${it}" }.join('\n') : '- Ninguno'
+                    def tickets = env.TICKETS_DETALLE ?: (env.TICKETS ? env.TICKETS.split(' ').collect { "- ${it}" }.join('\n') : '- Ninguno')
                     emailext(
                         to: env.AVISAR_A,
                         subject: "🚀 Desplegada la versión ${env.TAG_NUEVO} de catalogo-productos",

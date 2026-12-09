@@ -1,10 +1,10 @@
-# Jenkins con JDK 21, Maven y el cliente de Docker
+# Jenkins con JDK 21, Maven, jq y el cliente de Docker
 # (para poder compilar la API y desplegarla con docker compose).
 FROM jenkins/jenkins:lts-jdk21
 
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl maven \
+ && apt-get install -y --no-install-recommends ca-certificates curl maven jq \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
  && chmod a+r /etc/apt/keyrings/docker.asc \
