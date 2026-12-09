@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class ManejadorErrores {
 
+    private String contrasenia="micontrasenia";
+
     @ExceptionHandler(ProductoNoEncontradoException.class)
     ProblemDetail noEncontrado(ProductoNoEncontradoException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
