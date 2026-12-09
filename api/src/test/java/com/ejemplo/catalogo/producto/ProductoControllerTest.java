@@ -33,7 +33,7 @@ class ProductoControllerTest {
 
         mockMvc.perform(get("/api/productos"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].sku").value("TEC-002"));
+                .andExpect(jsonPath("$[0].sku").value("TEC-001"));
     }
 
     @Test
