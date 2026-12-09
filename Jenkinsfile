@@ -1,7 +1,7 @@
 // Pipeline de despliegue de catalogo-productos.
 // Cada 5 minutos busca una release nueva (tag vX.Y.Z) en GitHub; si la hay:
-// compila, despliega con docker compose, comprueba la API, comenta en cada
-// ticket de Jira que se ha desplegado y envía un email con los tickets incluidos.
+// compila, despliega con docker compose, comprueba la API, sube el código de la
+// release al SVN, comenta y finaliza cada ticket en Jira y envía un email.
 
 pipeline {
     agent any
@@ -13,6 +13,8 @@ pipeline {
         ULTIMO_DESPLEGADO = '/var/jenkins_home/catalogo-ultimo-desplegado.txt'
         AVISAR_A          = 'alejandro.larrosa.pinar@gmail.com'
         JIRA_URL          = 'https://larrouse94.atlassian.net'
+        SVN_URL           = 'svn://svn/catalogo'
+        SVN_CARPETA       = '/svn-trabajo/catalogo'   // en tu Mac: ~/svn-trabajo/catalogo
     }
 
     stages {
@@ -88,6 +90,45 @@ pipeline {
                     echo "Release ${env.TAG_NUEVO} (desde ${env.TAG_ANTERIOR ?: 'el inicio'})"
                     echo "Tickets: ${env.TICKETS ?: 'ninguno'}"
                     echo "Commits:\n${env.COMMITS}"
+                }
+            }
+        }
+
+        stage('Subir a SVN') {
+            when { environment name: 'HAY_RELEASE', value: 'true' }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'svn-cliente',
+                                                  usernameVariable: 'SVN_USER',
+                                                  passwordVariable: 'SVN_PASS')]) {
+                    sh '''
+                        SVN="svn --non-interactive --no-auth-cache --username $SVN_USER --password $SVN_PASS"
+
+                        # 1. Copia de trabajo: la primera vez checkout, después update
+                        if [ -d "$SVN_CARPETA/.svn" ]; then
+                          $SVN update -q "$SVN_CARPETA"
+                        else
+                          $SVN checkout -q "$SVN_URL" "$SVN_CARPETA"
+                        fi
+
+                        # 2. Código exacto de la release (solo ficheros de Git, sin .git ni target/)
+                        rm -rf /tmp/release && mkdir /tmp/release
+                        git archive "$TAG_NUEVO" | tar -x -C /tmp/release
+
+                        # 3. Volcado: copia lo nuevo y borra lo que ya no existe (sin tocar .svn)
+                        rsync -a --delete --exclude .svn /tmp/release/ "$SVN_CARPETA"/
+
+                        # 4. Avisar a SVN de los ficheros nuevos y borrados
+                        cd "$SVN_CARPETA"
+                        svn add --force -q .
+                        svn status | awk '/^!/ {print $2}' | xargs -r svn delete -q
+
+                        # 5. Commit (solo si hay cambios)
+                        if [ -n "$(svn status)" ]; then
+                          $SVN commit -m "Release $TAG_NUEVO: ${TICKETS:-sin tickets}"
+                        else
+                          echo "El SVN ya tenía el código de $TAG_NUEVO: no hay nada que subir"
+                        fi
+                    '''
                 }
             }
         }
