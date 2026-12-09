@@ -104,7 +104,8 @@ pipeline {
                                                   usernameVariable: 'JIRA_USER',
                                                   passwordVariable: 'JIRA_TOKEN')]) {
                     script {
-                        // Por cada ticket: lee su título y deja un comentario de despliegue.
+                        // Por cada ticket: lee su título, deja un comentario de despliegue
+                        // y lo mueve a Finalizada (el estado de la categoría "done").
                         // Si un ticket no existe en Jira, se lista sin título y no se comenta.
                         // Un fallo de Jira no hace fallar el despliegue.
                         env.TICKETS_DETALLE = sh(returnStdout: true, script: '''
@@ -122,6 +123,20 @@ pipeline {
                                   -X POST -H 'Content-Type: application/json' --data "$COMENTARIO" \
                                   "$JIRA_URL/rest/api/2/issue/$T/comment")
                                 echo "$T: comentario en Jira -> HTTP $CODIGO_COMENTARIO" >&2
+
+                                # Busca la transición que lleva a un estado finalizado y la aplica
+                                ID_FINALIZAR=$(curl -s -u "$JIRA_USER:$JIRA_TOKEN" \
+                                  "$JIRA_URL/rest/api/2/issue/$T/transitions" \
+                                  | jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty')
+                                if [ -n "$ID_FINALIZAR" ]; then
+                                  CODIGO_TRANSICION=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
+                                    -X POST -H 'Content-Type: application/json' \
+                                    --data "{\"transition\": {\"id\": \"$ID_FINALIZAR\"}}" \
+                                    "$JIRA_URL/rest/api/2/issue/$T/transitions")
+                                  echo "$T: movido a Finalizada -> HTTP $CODIGO_TRANSICION" >&2
+                                else
+                                  echo "$T: ya estaba finalizado o no hay transición disponible" >&2
+                                fi
                               else
                                 echo "- $T"
                                 echo "$T: no encontrado en Jira (HTTP $CODIGO)" >&2
