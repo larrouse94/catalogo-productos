@@ -10,7 +10,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import java.time.OffsetDateTime;
-
+//
 @Entity
 @Table(name = "categorias")
 public class Categoria {
