@@ -1,0 +1,51 @@
+# Botón para crear una release nueva (tag vX.Y.Z + notas con los PRs incluidos).
+# Se lanza a mano: pestaña Actions → "Crear release" → Run workflow.
+# Jenkins detecta el tag nuevo y lo despliega.
+name: Crear release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: "Tipo de versión (patch: 1.0.0→1.0.1, minor: 1.0.0→1.1.0, major: 1.0.0→2.0.0)"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Solo se permite crear releases desde main
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código con todo el historial y los tags
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Calcular la nueva versión
+        id: version
+        run: |
+          ANTERIOR=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          ANTERIOR=${ANTERIOR:-v0.0.0}
+          IFS=. read -r MAJOR MINOR PATCH <<< "${ANTERIOR#v}"
+          case "${{ inputs.tipo }}" in
+            major) MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR+1)); PATCH=0 ;;
+            *)     PATCH=$((PATCH+1)) ;;
+          esac
+          NUEVA="v${MAJOR}.${MINOR}.${PATCH}"
+          echo "Versión anterior: $ANTERIOR → nueva: $NUEVA"
+          echo "nueva=$NUEVA" >> "$GITHUB_OUTPUT"
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.nueva }}" \
+            --target "${{ github.sha }}" \
+            --title "${{ steps.version.outputs.nueva }}" \
+            --generate-notes
