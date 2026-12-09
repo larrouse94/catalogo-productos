@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
 @Entity
 @Table(name = "categorias")
 public class Categoria {
-//prueba 5
+//prueba 5 modi
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
