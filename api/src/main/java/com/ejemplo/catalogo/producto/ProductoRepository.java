@@ -8,6 +8,6 @@ public interface ProductoRepository extends JpaRepository<Producto, Long> {
 
     boolean existsBySku(String sku);
 
-    /** Productos con un stock concreto, ordenados por id. */
-    List<Producto> findByStockOrderByIdAsc(int stock);
+    /** Productos activos con un stock concreto, ordenados por id. */
+    List<Producto> findByStockAndActivoTrueOrderByIdAsc(int stock);
 }
