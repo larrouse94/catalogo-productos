@@ -1,11 +1,12 @@
-# Botón para crear una release nueva desde develop.
-# Se lanza a mano: pestaña Actions → "Crear release" → rama develop → Run workflow.
+# Botón para crear una release nueva desde master (PRO).
+# Se lanza a mano: pestaña Actions → "Crear release" → rama master → Run workflow.
 #   1. Calcula la versión (último tag vX.Y.Z + patch/minor/major)
-#   2. Pone esa versión en api/pom.xml y hace commit en develop
-#   3. Crea el tag sobre ese commit y la release con las notas de los PRs
-# main no se toca. Jenkins detecta el tag nuevo y lo despliega.
+#   2. Pone esa versión en api/pom.xml, hace commit en master y crea el tag
+#   3. Crea la release con las notas de los PRs
+#   4. Fusiona master en develop (y develop se alinea solo con desa)
+#      Si hay conflicto, abre un PR de master a develop para resolverlo a mano.
 # Necesita el secreto RELEASE_DEPLOY_KEY: deploy key con escritura, autorizada
-# en la regla de protección de develop para subir el commit de la versión.
+# en la regla de protección de ramas para subir directamente.
 name: Crear release
 
 on:
@@ -19,14 +20,15 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   release:
-    # Solo se permite crear releases desde develop
-    if: github.ref == 'refs/heads/develop'
+    # Solo se permite crear releases desde master
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar develop con todo el historial y los tags
+      - name: Descargar master con todo el historial y los tags
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -54,7 +56,7 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Subir la versión del pom.xml en develop y crear el tag
+      - name: Subir la versión del pom.xml en master y crear el tag
         env:
           NUEVA: ${{ steps.version.outputs.nueva }}
         run: |
@@ -64,7 +66,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Versión $VERSION"
           git tag "$NUEVA"
-          git push origin HEAD:develop "$NUEVA"
+          git push origin HEAD:master "$NUEVA"
+          echo "✅ master en la versión $VERSION y tag $NUEVA creado" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Crear la release
         env:
@@ -75,3 +78,24 @@ jobs:
             --verify-tag \
             --title "$NUEVA" \
             --generate-notes
+
+      - name: Llevar master a develop (y de ahí a desa)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin develop
+          git checkout -B develop origin/develop
+          if git merge --no-edit master; then
+            # Este push lanza el workflow "Alinear desa con develop"
+            git push origin develop
+            echo "✅ develop actualizada con master (desa se alineará sola)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git merge --abort
+            echo "⚠️ Conflicto al llevar master a develop" >> "$GITHUB_STEP_SUMMARY"
+            if [ -z "$(gh pr list --base develop --head master --state open --json number --jq '.[].number')" ]; then
+              gh pr create --base develop --head master \
+                --title "Sincronizar develop con master (hay conflictos)" \
+                --body "La release se ha creado bien, pero no se ha podido fusionar \`master\` en \`develop\` automáticamente. Resuelve los conflictos en este PR."
+            fi
+            exit 1
+          fi
