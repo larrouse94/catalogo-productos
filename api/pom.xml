@@ -13,7 +13,7 @@
 
     <groupId>com.ejemplo</groupId>
     <artifactId>catalogo-api</artifactId>
-    <version>9.0.0</version>
+    <version>9.0.1</version>
     <name>catalogo-api</name>
     <description>API REST del catálogo de productos</description>
 
