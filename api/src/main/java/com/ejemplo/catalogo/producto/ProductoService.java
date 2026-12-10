@@ -23,6 +23,13 @@ public class ProductoService {
                 .toList();
     }
 
+    /** Productos sin stock: los que hay que reponer. */
+    public List<ProductoResponse> sinStock() {
+        return repository.findByStockOrderByIdAsc(0).stream()
+                .map(ProductoResponse::desde)
+                .toList();
+    }
+
     /** Producto ficticio de ejemplo. No se guarda en la base de datos. */
     public ProductoResponse ejemplo() {
         return new ProductoResponse(0L, "DEMO-001", "Producto de ejemplo",

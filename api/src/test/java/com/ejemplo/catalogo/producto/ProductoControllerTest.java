@@ -75,4 +75,15 @@ class ProductoControllerTest {
                 .andExpect(jsonPath("$.sku").value("DEMO-001"))
                 .andExpect(jsonPath("$.stock").value(10));
     }
+
+    @Test
+    void listaLosProductosSinStock() throws Exception {
+        when(service.sinStock()).thenReturn(List.of(new ProductoResponse(
+                3L, "MON-001", "Monitor 27 pulgadas", null, new BigDecimal("289.00"), 0, true, null, null)));
+
+        mockMvc.perform(get("/api/productos/sin-stock"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sku").value("MON-001"))
+                .andExpect(jsonPath("$[0].stock").value(0));
+    }
 }

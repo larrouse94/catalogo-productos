@@ -39,6 +39,12 @@ public class ProductoController {
         return service.listar();
     }
 
+    /** Devuelve los productos con stock 0, para saber qué hay que reponer. */
+    @GetMapping("/sin-stock")
+    public List<ProductoResponse> sinStock() {
+        return service.sinStock();
+    }
+
     @GetMapping("/ejemplo")
     public ProductoResponse ejemplo() {
         return service.ejemplo();
