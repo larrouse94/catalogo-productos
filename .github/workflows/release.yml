@@ -1,6 +1,11 @@
-# Botón para crear una release nueva (tag vX.Y.Z + notas con los PRs incluidos).
-# Se lanza a mano: pestaña Actions → "Crear release" → Run workflow.
-# Jenkins detecta el tag nuevo y lo despliega.
+# Botón para crear una release nueva desde develop.
+# Se lanza a mano: pestaña Actions → "Crear release" → rama develop → Run workflow.
+#   1. Calcula la versión (último tag vX.Y.Z + patch/minor/major)
+#   2. Pone esa versión en api/pom.xml y hace commit en develop
+#   3. Crea el tag sobre ese commit y la release con las notas de los PRs
+# main no se toca. Jenkins detecta el tag nuevo y lo despliega.
+# Necesita el secreto RELEASE_DEPLOY_KEY: deploy key con escritura, autorizada
+# en la regla de protección de develop para subir el commit de la versión.
 name: Crear release
 
 on:
@@ -17,14 +22,15 @@ permissions:
 
 jobs:
   release:
-    # Solo se permite crear releases desde main
-    if: github.ref == 'refs/heads/main'
+    # Solo se permite crear releases desde develop
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar el código con todo el historial y los tags
+      - name: Descargar develop con todo el historial y los tags
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Calcular la nueva versión
         id: version
@@ -41,11 +47,31 @@ jobs:
           echo "Versión anterior: $ANTERIOR → nueva: $NUEVA"
           echo "nueva=$NUEVA" >> "$GITHUB_OUTPUT"
 
+      - name: Instalar Java 21 (para Maven)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Subir la versión del pom.xml en develop y crear el tag
+        env:
+          NUEVA: ${{ steps.version.outputs.nueva }}
+        run: |
+          VERSION="${NUEVA#v}"
+          mvn -B -q -f api/pom.xml versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Versión $VERSION"
+          git tag "$NUEVA"
+          git push origin HEAD:develop "$NUEVA"
+
       - name: Crear la release
         env:
           GH_TOKEN: ${{ github.token }}
+          NUEVA: ${{ steps.version.outputs.nueva }}
         run: |
-          gh release create "${{ steps.version.outputs.nueva }}" \
-            --target "${{ github.sha }}" \
-            --title "${{ steps.version.outputs.nueva }}" \
+          gh release create "$NUEVA" \
+            --verify-tag \
+            --title "$NUEVA" \
             --generate-notes

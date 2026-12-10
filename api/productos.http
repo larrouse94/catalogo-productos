@@ -33,5 +33,8 @@ Content-Type: application/json
 ### Borrar
 DELETE http://localhost:8082/api/productos/6
 
+### Versión desplegada
+GET http://localhost:8082/api/version
+
 ### Salud de la aplicación
 GET http://localhost:8082/actuator/health

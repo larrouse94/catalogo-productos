@@ -13,7 +13,7 @@
 
     <groupId>com.ejemplo</groupId>
     <artifactId>catalogo-api</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>8.0.0</version>
     <name>catalogo-api</name>
     <description>API REST del catálogo de productos</description>
 
@@ -70,6 +70,14 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <!-- Genera META-INF/build-info.properties con la versión del pom -->
+                    <execution>
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
