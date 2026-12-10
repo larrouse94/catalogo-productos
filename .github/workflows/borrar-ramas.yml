@@ -1,0 +1,38 @@
+# Cuando un PR se fusiona en master (PRO), la rama ha terminado su ciclo:
+# se borra en GitHub, junto con su rama auxiliar "-pre" si existe.
+# Nunca borra master, develop ni desa.
+name: Borrar rama al pasar a PRO
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [master]
+
+permissions:
+  contents: write
+
+jobs:
+  borrar:
+    # Solo si el PR se ha fusionado (no si se ha cerrado sin fusionar)
+    # y la rama es de este repositorio
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Borrar la rama y su rama -pre
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAMA: ${{ github.event.pull_request.head.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          case "$RAMA" in
+            master|develop|desa)
+              echo "La rama $RAMA es una rama de entorno: no se borra." >> "$GITHUB_STEP_SUMMARY"
+              exit 0 ;;
+          esac
+
+          for R in "$RAMA" "$RAMA-pre"; do
+            if gh api "repos/$REPO/git/refs/heads/$R" --silent 2>/dev/null; then
+              gh api -X DELETE "repos/$REPO/git/refs/heads/$R"
+              echo "🗑️ Rama \`$R\` borrada (ya está en PRO)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
