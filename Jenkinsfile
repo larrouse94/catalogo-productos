@@ -34,7 +34,9 @@ pipeline {
                     if (config == null) {
                         error("El nombre del job debe terminar en -dsa, -pre o -pro (ahora es '${env.JOB_NAME}')")
                     }
-                    config.each { clave, valor -> env."${clave}" = valor }
+                    for (String clave : config.keySet()) {
+                        env."${clave}" = config[clave]
+                    }
                     env.SVN_URL     = "svn://svn/catalogo/${env.SVN_CARPETA_ENTORNO}"
                     env.SVN_CARPETA = "/svn-trabajo/catalogo-${env.SVN_CARPETA_ENTORNO}"   // en tu Mac: ~/svn-trabajo/catalogo-<entorno>
                 }
