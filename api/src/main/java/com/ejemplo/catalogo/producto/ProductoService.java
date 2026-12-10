@@ -32,7 +32,7 @@ public class ProductoService {
 
     /** Producto ficticio de ejemplo. No se guarda en la base de datos. */
     public ProductoResponse ejemplo() {
-        return new ProductoResponse(0L, "DEMO-001", "Producto de ejemplo",
+        return new ProductoResponse(0L, "DEMO-001", "Producto de demostración",
                 "Producto ficticio para probar la API", new BigDecimal("19.99"),
                 10, true, null, null);
     }
