@@ -23,6 +23,13 @@ public class ProductoService {
                 .toList();
     }
 
+    /** Busca productos por nombre (contiene el texto, sin distinguir mayúsculas). */
+    public List<ProductoResponse> buscar(String texto) {
+        return repository.findByNombreContainingIgnoreCaseOrderByIdAsc(texto).stream()
+                .map(ProductoResponse::desde)
+                .toList();
+    }
+
     /** Productos activos sin stock: los que hay que reponer (los desactivados no se reponen). */
     public List<ProductoResponse> sinStock() {
         return repository.findByStockAndActivoTrueOrderByIdAsc(0).stream()

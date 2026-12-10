@@ -86,4 +86,14 @@ class ProductoControllerTest {
                 .andExpect(jsonPath("$[0].sku").value("MON-001"))
                 .andExpect(jsonPath("$[0].stock").value(0));
     }
+
+    @Test
+    void buscaProductosPorNombre() throws Exception {
+        when(service.buscar("teclado")).thenReturn(List.of(new ProductoResponse(
+                1L, "TEC-001", "Teclado mecánico", null, new BigDecimal("79.90"), 25, true, null, null)));
+
+        mockMvc.perform(get("/api/productos/buscar").param("texto", "teclado"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].nombre").value("Teclado mecánico"));
+    }
 }
