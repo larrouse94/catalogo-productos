@@ -23,9 +23,9 @@ public class ProductoService {
                 .toList();
     }
 
-    /** Productos sin stock: los que hay que reponer. */
+    /** Productos activos sin stock: los que hay que reponer (los desactivados no se reponen). */
     public List<ProductoResponse> sinStock() {
-        return repository.findByStockOrderByIdAsc(0).stream()
+        return repository.findByStockAndActivoTrueOrderByIdAsc(0).stream()
                 .map(ProductoResponse::desde)
                 .toList();
     }
