@@ -16,6 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 import java.util.List;
 
+/**
+ * API REST de productos.
+ * <p>
+ * El controlador solo recibe las peticiones HTTP y delega en {@link ProductoService},
+ * donde está la lógica de negocio. Los errores (404, 409…) los traduce
+ * {@link ManejadorErrores} a respuestas con formato ProblemDetail.
+ */
 @RestController
 @RequestMapping("/api/productos")
 public class ProductoController {
@@ -26,6 +33,7 @@ public class ProductoController {
         this.service = service;
     }
 
+    /** Devuelve todos los productos ordenados por id. */
     @GetMapping
     public List<ProductoResponse> listar() {
         return service.listar();
@@ -41,6 +49,7 @@ public class ProductoController {
         return service.obtener(id);
     }
 
+    /** Crea un producto y devuelve 201 con la URL del nuevo recurso en la cabecera Location. */
     @PostMapping
     public ResponseEntity<ProductoResponse> crear(@Valid @RequestBody ProductoRequest request) {
         ProductoResponse creado = service.crear(request);
@@ -52,6 +61,7 @@ public class ProductoController {
         return service.actualizar(id, request);
     }
 
+    /** Borra un producto. Devuelve 204 sin cuerpo, o 404 si no existe. */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void eliminar(@PathVariable Long id) {
