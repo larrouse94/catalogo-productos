@@ -20,7 +20,7 @@ pipeline {
     stages {
         stage('Buscar release nueva') {
             steps {
-                git branch: 'main', url: 'https://github.com/larrouse94/catalogo-productos.git'
+                git branch: 'develop', url: 'https://github.com/larrouse94/catalogo-productos.git'
                 sh 'git fetch --tags --force -q'
                 script {
                     env.TAG_NUEVO    = sh(script: "git tag -l 'v*' --sort=-v:refname | head -n1", returnStdout: true).trim()
