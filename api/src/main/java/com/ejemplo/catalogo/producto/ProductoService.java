@@ -25,7 +25,8 @@ public class ProductoService {
 
     /** Busca productos por nombre (contiene el texto, sin distinguir mayúsculas). */
     public List<ProductoResponse> buscar(String texto) {
-        return repository.findByNombreContainingIgnoreCaseOrderByIdAsc(texto).stream()
+        // Se quitan los espacios de los extremos (habituales al copiar y pegar)
+        return repository.findByNombreContainingIgnoreCaseOrderByIdAsc(texto.strip()).stream()
                 .map(ProductoResponse::desde)
                 .toList();
     }
