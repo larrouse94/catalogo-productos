@@ -4,6 +4,9 @@ GET http://localhost:8082/api/productos
 ### Producto de ejemplo (ficticio)
 GET http://localhost:8082/api/productos/ejemplo
 
+### Productos sin stock
+GET http://localhost:8082/api/productos/sin-stock
+
 ### Obtener uno
 GET http://localhost:8082/api/productos/1
 
