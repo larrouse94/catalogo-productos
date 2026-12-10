@@ -1,12 +1,16 @@
-# Catálogo de productos - entorno local
+# Catálogo de productos.
 # Arranque:  docker compose up -d --build
 # Parada:    docker compose down      (conserva los datos)
 # Reset:     docker compose down -v   (borra el volumen y los datos)
+#
+# Nombres y puertos parametrizados para poder levantar varios entornos a la vez
+# (Jenkins los define para DSA, PRE y PRO). Sin variables, se comporta como siempre:
+# contenedores catalogo-*, API en 8082, BD en 5432 y Adminer en 8081.
 
 services:
   db:
     image: postgres:16
-    container_name: catalogo-db
+    container_name: ${CONTENEDOR:-catalogo}-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME}
@@ -23,11 +27,10 @@ services:
       retries: 10
 
   # API Spring Boot. Aplica las migraciones Flyway al arrancar.
-  # http://localhost:8082/api/productos
   api:
     build: ./api
-    image: catalogo-api:local
-    container_name: catalogo-api
+    image: catalogo-api:${IMAGEN_TAG:-local}
+    container_name: ${CONTENEDOR:-catalogo}-api
     restart: unless-stopped
     environment:
       DB_HOST: db
@@ -36,18 +39,18 @@ services:
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
     ports:
-      - "8082:8082"
+      - "${API_PORT:-8082}:8082"
     depends_on:
       db:
         condition: service_healthy
 
-  # Interfaz web para consultar la BD: http://localhost:8081
+  # Interfaz web para consultar la BD
   adminer:
     image: adminer
-    container_name: catalogo-adminer
+    container_name: ${CONTENEDOR:-catalogo}-adminer
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "${ADMINER_PORT:-8081}:8080"
     depends_on:
       - db
 

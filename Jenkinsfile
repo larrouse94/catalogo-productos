@@ -1,47 +1,75 @@
-// Pipeline de despliegue de catalogo-productos.
-// Cada 5 minutos busca una release nueva (tag vX.Y.Z) en GitHub; si la hay:
-// compila, despliega con docker compose, comprueba la API, sube el código de la
-// release al SVN, comenta y finaliza cada ticket en Jira y envía un email.
+// Pipeline de despliegue de catalogo-productos, común a los tres entornos.
+// El entorno se deduce del nombre del job:
+//   catalogo-productos-dsa → DSA (despliega el último tag dsa-X.Y.Z-N)
+//   catalogo-productos-pre → PRE (despliega el último tag pre-X.Y.Z-N)
+//   catalogo-productos-pro → PRO (despliega el último tag vX.Y.Z)
+// Se lanza a mano ("Construir ahora"). Despliega la última release de su entorno:
+// compila, levanta la API en Docker, comprueba que responde, sube el código a la
+// carpeta SVN del entorno, comenta en Jira (y en PRO pasa los tickets a Finalizada)
+// y envía un email.
 
 pipeline {
     agent any
 
-    // Revisa cada 5 minutos si hay una release nueva
-    triggers { cron('H/5 * * * *') }
-
     environment {
-        ULTIMO_DESPLEGADO = '/var/jenkins_home/catalogo-ultimo-desplegado.txt'
-        AVISAR_A          = 'alejandro.larrosa.pinar@gmail.com'
-        JIRA_URL          = 'https://larrouse94.atlassian.net'
-        SVN_URL           = 'svn://svn/catalogo'
-        SVN_CARPETA       = '/svn-trabajo/catalogo'   // en tu Mac: ~/svn-trabajo/catalogo
+        AVISAR_A = 'alejandro.larrosa.pinar@gmail.com'
+        JIRA_URL = 'https://larrouse94.atlassian.net'
     }
 
     stages {
-        stage('Buscar release nueva') {
+        stage('Entorno y release') {
             steps {
-                git branch: 'develop', url: 'https://github.com/larrouse94/catalogo-productos.git'
-                sh 'git fetch --tags --force -q'
                 script {
-                    env.TAG_NUEVO    = sh(script: "git tag -l 'v*' --sort=-v:refname | head -n1", returnStdout: true).trim()
-                    env.TAG_ANTERIOR = sh(script: "git tag -l 'v*' --sort=-v:refname | sed -n 2p", returnStdout: true).trim()
-                    def desplegado   = sh(script: "cat ${env.ULTIMO_DESPLEGADO} 2>/dev/null || true", returnStdout: true).trim()
-
-                    if (!env.TAG_NUEVO || env.TAG_NUEVO == desplegado) {
-                        env.HAY_RELEASE = 'false'
-                        currentBuild.description = "Sin release nueva (desplegada: ${desplegado ?: 'ninguna'})"
-                        currentBuild.result = 'NOT_BUILT'
-                    } else {
-                        env.HAY_RELEASE = 'true'
-                        currentBuild.description = "Despliegue de ${env.TAG_NUEVO}"
-                        sh "git checkout -q ${env.TAG_NUEVO}"
+                    // ---- Configuración de cada entorno ----
+                    def entornos = [
+                        dsa: [ENTORNO: 'DSA', PROYECTO: 'catalogo-dsa',       CONTENEDOR: 'catalogo-dsa', IMAGEN_TAG: 'dsa',
+                              API_PORT: '8083', DB_PORT: '5433', ADMINER_PORT: '8093', SVN_CARPETA_ENTORNO: 'dsa'],
+                        pre: [ENTORNO: 'PRE', PROYECTO: 'catalogo-pre',       CONTENEDOR: 'catalogo-pre', IMAGEN_TAG: 'pre',
+                              API_PORT: '8084', DB_PORT: '5434', ADMINER_PORT: '8094', SVN_CARPETA_ENTORNO: 'pre'],
+                        pro: [ENTORNO: 'PRO', PROYECTO: 'catalogo-productos', CONTENEDOR: 'catalogo',     IMAGEN_TAG: 'pro',
+                              API_PORT: '8082', DB_PORT: '5432', ADMINER_PORT: '8081', SVN_CARPETA_ENTORNO: 'pro'],
+                    ]
+                    def sufijo = env.JOB_NAME.tokenize('-').last().toLowerCase()
+                    def config = entornos[sufijo]
+                    if (config == null) {
+                        error("El nombre del job debe terminar en -dsa, -pre o -pro (ahora es '${env.JOB_NAME}')")
                     }
+                    for (String clave : config.keySet()) {
+                        env."${clave}" = config[clave]
+                    }
+                    env.SVN_URL     = "svn://svn/catalogo/${env.SVN_CARPETA_ENTORNO}"
+                    env.SVN_CARPETA = "/svn-trabajo/catalogo-${env.SVN_CARPETA_ENTORNO}"   // en tu Mac: ~/svn-trabajo/catalogo-<entorno>
+                }
+
+                git branch: 'master', url: 'https://github.com/larrouse94/catalogo-productos.git'
+                sh 'git fetch --tags --force -q'
+
+                script {
+                    // Tags del entorno, ordenados de más antiguo a más nuevo.
+                    // PRO: solo vX.Y.Z exactos, para no coger nunca una release de DSA o PRE.
+                    def listar = '''(
+                        case "$ENTORNO" in
+                          PRO) git tag -l 'v*' | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' ;;
+                          DSA) git tag -l 'dsa-*' ;;
+                          PRE) git tag -l 'pre-*' ;;
+                        esac
+                    ) | sort -V'''
+                    env.TAG_NUEVO    = sh(script: listar + ' | tail -n1', returnStdout: true).trim()
+                    env.TAG_ANTERIOR = sh(script: listar + ' | tail -n2 | head -n1', returnStdout: true).trim()
+                    if (env.TAG_ANTERIOR == env.TAG_NUEVO) { env.TAG_ANTERIOR = '' }
+
+                    if (!env.TAG_NUEVO) {
+                        error("No hay ninguna release de ${env.ENTORNO}. Créala en GitHub: Actions → Crear release → ${env.ENTORNO}.")
+                    }
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.TAG_NUEVO}"
+                    currentBuild.description = "${env.ENTORNO}: despliegue de ${env.TAG_NUEVO}"
+                    echo "Entorno ${env.ENTORNO}: se despliega ${env.TAG_NUEVO} (anterior: ${env.TAG_ANTERIOR ?: 'ninguna'})"
+                    sh "git checkout -q ${env.TAG_NUEVO}"
                 }
             }
         }
 
         stage('Compilar y tests') {
-            when { environment name: 'HAY_RELEASE', value: 'true' }
             steps {
                 dir('api') {
                     sh 'mvn -B clean install'
@@ -50,32 +78,31 @@ pipeline {
         }
 
         stage('Desplegar') {
-            when { environment name: 'HAY_RELEASE', value: 'true' }
             environment {
                 DB_NAME     = 'tienda'
                 DB_USER     = 'tienda_user'
                 DB_PASSWORD = credentials('catalogo-db-password')
             }
             steps {
-                sh 'docker compose -p catalogo-productos up -d --build'
+                // Cada entorno es un proyecto de Docker distinto, con sus contenedores,
+                // su base de datos y sus puertos (ver docker-compose.yml)
+                sh 'docker compose -p "$PROYECTO" up -d --build'
             }
         }
 
         stage('Comprobar') {
-            when { environment name: 'HAY_RELEASE', value: 'true' }
             steps {
                 sh '''
                     for i in $(seq 1 12); do
-                      curl -fsS http://host.docker.internal:8082/actuator/health && exit 0
+                      curl -fsS "http://host.docker.internal:$API_PORT/actuator/health" && exit 0
                       sleep 5
                     done
-                    echo "La API no responde"; exit 1
+                    echo "La API de $ENTORNO no responde en el puerto $API_PORT"; exit 1
                 '''
             }
         }
 
         stage('Tickets incluidos') {
-            when { environment name: 'HAY_RELEASE', value: 'true' }
             steps {
                 script {
                     def rango = env.TAG_ANTERIOR ? "${env.TAG_ANTERIOR}..${env.TAG_NUEVO}" : env.TAG_NUEVO
@@ -95,13 +122,16 @@ pipeline {
         }
 
         stage('Subir a SVN') {
-            when { environment name: 'HAY_RELEASE', value: 'true' }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'svn-cliente',
                                                   usernameVariable: 'SVN_USER',
                                                   passwordVariable: 'SVN_PASS')]) {
                     sh '''
                         SVN="svn --non-interactive --no-auth-cache --username $SVN_USER --password $SVN_PASS"
+
+                        # 0. La carpeta del entorno en el servidor SVN (se crea la primera vez)
+                        $SVN info "$SVN_URL" >/dev/null 2>&1 || \
+                          $SVN mkdir --parents -m "Crear la carpeta del entorno $ENTORNO" "$SVN_URL"
 
                         # 1. Copia de trabajo: la primera vez checkout, después update
                         if [ -d "$SVN_CARPETA/.svn" ]; then
@@ -124,9 +154,9 @@ pipeline {
 
                         # 5. Commit (solo si hay cambios)
                         if [ -n "$(svn status)" ]; then
-                          $SVN commit -m "Release $TAG_NUEVO: ${TICKETS:-sin tickets}"
+                          $SVN commit -m "Release $TAG_NUEVO ($ENTORNO): ${TICKETS:-sin tickets}"
                         else
-                          echo "El SVN ya tenía el código de $TAG_NUEVO: no hay nada que subir"
+                          echo "El SVN de $ENTORNO ya tenía el código de $TAG_NUEVO: no hay nada que subir"
                         fi
                     '''
                 }
@@ -134,20 +164,14 @@ pipeline {
         }
 
         stage('Jira') {
-            when {
-                allOf {
-                    environment name: 'HAY_RELEASE', value: 'true'
-                    expression { env.TICKETS }
-                }
-            }
+            when { expression { env.TICKETS } }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'jira-api',
                                                   usernameVariable: 'JIRA_USER',
                                                   passwordVariable: 'JIRA_TOKEN')]) {
                     script {
-                        // Por cada ticket: lee su título, deja un comentario de despliegue
-                        // y lo mueve a Finalizada (el estado de la categoría "done").
-                        // Si un ticket no existe en Jira, se lista sin título y no se comenta.
+                        // Por cada ticket: lee su título y comenta en qué entorno se ha desplegado.
+                        // Solo en PRO, además, lo pasa a Finalizada.
                         // Un fallo de Jira no hace fallar el despliegue.
                         env.TICKETS_DETALLE = sh(returnStdout: true, script: '''
                             # Jenkins para el script al primer error; aquí no queremos eso:
@@ -159,24 +183,26 @@ pipeline {
                                 "$JIRA_URL/rest/api/2/issue/$T?fields=summary")
                               if [ "$CODIGO" = "200" ]; then
                                 echo "- $T $(jq -r '.fields.summary' "$RESPUESTA")"
-                                COMENTARIO=$(jq -n --arg texto "✅ Desplegado en la versión $TAG_NUEVO ($BUILD_URL)" '{body: $texto}')
+                                COMENTARIO=$(jq -n --arg texto "✅ Desplegado en $ENTORNO con la release $TAG_NUEVO ($BUILD_URL)" '{body: $texto}')
                                 CODIGO_COMENTARIO=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
                                   -X POST -H 'Content-Type: application/json' --data "$COMENTARIO" \
                                   "$JIRA_URL/rest/api/2/issue/$T/comment")
                                 echo "$T: comentario en Jira -> HTTP $CODIGO_COMENTARIO" >&2
 
-                                # Busca la transición que lleva a un estado finalizado y la aplica
-                                ID_FINALIZAR=$(curl -s -u "$JIRA_USER:$JIRA_TOKEN" \
-                                  "$JIRA_URL/rest/api/2/issue/$T/transitions" \
-                                  | jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty')
-                                if [ -n "$ID_FINALIZAR" ]; then
-                                  TRANSICION=$(jq -n --arg id "$ID_FINALIZAR" '{transition: {id: $id}}')
-                                  CODIGO_TRANSICION=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
-                                    -X POST -H 'Content-Type: application/json' --data "$TRANSICION" \
-                                    "$JIRA_URL/rest/api/2/issue/$T/transitions")
-                                  echo "$T: movido a Finalizada -> HTTP $CODIGO_TRANSICION" >&2
-                                else
-                                  echo "$T: ya estaba finalizado o no hay transición disponible" >&2
+                                if [ "$ENTORNO" = "PRO" ]; then
+                                  # Busca la transición que lleva a un estado finalizado y la aplica
+                                  ID_FINALIZAR=$(curl -s -u "$JIRA_USER:$JIRA_TOKEN" \
+                                    "$JIRA_URL/rest/api/2/issue/$T/transitions" \
+                                    | jq -r '[.transitions[] | select(.to.statusCategory.key == "done")][0].id // empty')
+                                  if [ -n "$ID_FINALIZAR" ]; then
+                                    TRANSICION=$(jq -n --arg id "$ID_FINALIZAR" '{transition: {id: $id}}')
+                                    CODIGO_TRANSICION=$(curl -s -o /dev/null -w '%{http_code}' -u "$JIRA_USER:$JIRA_TOKEN" \
+                                      -X POST -H 'Content-Type: application/json' --data "$TRANSICION" \
+                                      "$JIRA_URL/rest/api/2/issue/$T/transitions")
+                                    echo "$T: movido a Finalizada -> HTTP $CODIGO_TRANSICION" >&2
+                                  else
+                                    echo "$T: ya estaba finalizado o no hay transición disponible" >&2
+                                  fi
                                 fi
                               else
                                 echo "- $T"
@@ -195,15 +221,14 @@ pipeline {
     post {
         success {
             script {
-                if (env.HAY_RELEASE == 'true') {
-                    sh "echo ${env.TAG_NUEVO} > ${env.ULTIMO_DESPLEGADO}"
+                def tickets = env.TICKETS_DETALLE ?: (env.TICKETS ? env.TICKETS.split(' ').collect { "- ${it}" }.join('\n') : '- Ninguno')
+                emailext(
+                    to: env.AVISAR_A,
+                    subject: "🚀 [${env.ENTORNO}] Desplegada ${env.TAG_NUEVO} de catalogo-productos",
+                    mimeType: 'text/plain',
+                    body: """Se ha desplegado ${env.TAG_NUEVO} en ${env.ENTORNO} (cambios desde ${env.TAG_ANTERIOR ?: 'el inicio'}).
 
-                    def tickets = env.TICKETS_DETALLE ?: (env.TICKETS ? env.TICKETS.split(' ').collect { "- ${it}" }.join('\n') : '- Ninguno')
-                    emailext(
-                        to: env.AVISAR_A,
-                        subject: "🚀 Desplegada la versión ${env.TAG_NUEVO} de catalogo-productos",
-                        mimeType: 'text/plain',
-                        body: """Se ha desplegado la versión ${env.TAG_NUEVO} (cambios desde ${env.TAG_ANTERIOR ?: 'el inicio'}).
+API: http://localhost:${env.API_PORT}/api/productos
 
 Tickets incluidos:
 ${tickets}
@@ -213,14 +238,13 @@ ${env.COMMITS}
 
 Detalle del despliegue: ${env.BUILD_URL}
 """
-                    )
-                }
+                )
             }
         }
         failure {
             emailext(
                 to: env.AVISAR_A,
-                subject: "❌ Falló el despliegue de ${env.TAG_NUEVO ?: 'catalogo-productos'}",
+                subject: "❌ [${env.ENTORNO ?: '?'}] Falló el despliegue de ${env.TAG_NUEVO ?: 'catalogo-productos'}",
                 mimeType: 'text/plain',
                 body: "El despliegue ha fallado. Revisa el log: ${env.BUILD_URL}console"
             )
