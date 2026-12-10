@@ -1,0 +1,57 @@
+# Alinea DSA con PRE: cada vez que entra algo en develop, lo fusiona en desa.
+# - Sin conflicto: desa queda al día automáticamente.
+# - Con conflicto: no fuerza nada; abre un PR de develop a desa para resolverlo a mano.
+# Usa la deploy key (secreto RELEASE_DEPLOY_KEY), autorizada a saltarse la protección de desa.
+name: Alinear desa con develop
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# Si entran dos merges seguidos en develop, se alinean de uno en uno
+concurrency:
+  group: alinear-desa
+  cancel-in-progress: false
+
+jobs:
+  alinear:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar desa con todo el historial
+        uses: actions/checkout@v5
+        with:
+          ref: desa
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - name: Fusionar develop en desa
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin develop
+
+          if git merge --no-edit origin/develop; then
+            git push origin HEAD:desa
+            echo "✅ desa alineada con develop ($(git rev-parse --short origin/develop))" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git merge --abort
+            echo "⚠️ Conflicto al fusionar develop en desa" >> "$GITHUB_STEP_SUMMARY"
+
+            # Abre un PR para resolverlo a mano (si no hay ya uno abierto)
+            if [ -z "$(gh pr list --base desa --head develop --state open --json number --jq '.[].number')" ]; then
+              gh pr create --base desa --head develop \
+                --title "Alinear desa con develop (hay conflictos)" \
+                --body "El workflow automático no ha podido fusionar \`develop\` en \`desa\` por conflictos. Resuélvelos en este PR."
+              echo "Se ha abierto un PR para resolverlo." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Ya había un PR abierto para resolverlo." >> "$GITHUB_STEP_SUMMARY"
+            fi
+            # Marca la ejecución como fallida para que llegue el aviso
+            exit 1
+          fi
