@@ -1,19 +1,26 @@
-# Botón para crear una release nueva desde master (PRO).
-# Se lanza a mano: pestaña Actions → "Crear release" → rama master → Run workflow.
-#   1. Calcula la versión (último tag vX.Y.Z + patch/minor/major)
-#   2. Pone esa versión en api/pom.xml, hace commit en master y crea el tag
-#   3. Crea la release con las notas de los PRs
-#   4. Fusiona master en develop (y develop se alinea solo con desa)
-#      Si hay conflicto, abre un PR de master a develop para resolverlo a mano.
-# Necesita el secreto RELEASE_DEPLOY_KEY: deploy key con escritura, autorizada
-# en la regla de protección de ramas para subir directamente.
+# Botón para crear una release de un entorno.
+# Actions → "Crear release" → elegir entorno → Run workflow (da igual la rama de "Use workflow from").
+#
+#   DSA → tag dsa-X.Y.Z-N sobre desa     (pre-release, el pom NO cambia)
+#   PRE → tag pre-X.Y.Z-N sobre develop  (pre-release, el pom NO cambia)
+#   PRO → tag vX.Y.Z sobre master        (sube la versión del pom.xml en master
+#                                          y después la lleva a develop y desa)
+#
+# X.Y.Z en DSA y PRE es la versión que se está preparando: la última de PRO + 1 (patch).
+# N es un contador por entorno y versión: pre-9.0.3-1, pre-9.0.3-2...
+# Necesita el secreto RELEASE_DEPLOY_KEY (deploy key autorizada a saltarse la protección de ramas).
 name: Crear release
 
 on:
   workflow_dispatch:
     inputs:
+      entorno:
+        description: "Entorno de la release"
+        type: choice
+        options: [DSA, PRE, PRO]
+        default: PRE
       tipo:
-        description: "Tipo de versión (patch: 1.0.0→1.0.1, minor: 1.0.0→1.1.0, major: 1.0.0→2.0.0)"
+        description: "Solo para PRO: tipo de versión (patch: 1.0.0→1.0.1, minor: 1.0.0→1.1.0, major: 1.0.0→2.0.0)"
         type: choice
         options: [patch, minor, major]
         default: patch
@@ -24,39 +31,69 @@ permissions:
 
 jobs:
   release:
-    # Solo se permite crear releases desde master
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
-      - name: Descargar master con todo el historial y los tags
+      - name: Elegir la rama del entorno
+        id: entorno
+        run: |
+          case "${{ inputs.entorno }}" in
+            DSA) echo "rama=desa"    >> "$GITHUB_OUTPUT"; echo "prefijo=dsa" >> "$GITHUB_OUTPUT" ;;
+            PRE) echo "rama=develop" >> "$GITHUB_OUTPUT"; echo "prefijo=pre" >> "$GITHUB_OUTPUT" ;;
+            PRO) echo "rama=master"  >> "$GITHUB_OUTPUT"; echo "prefijo="    >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Descargar la rama del entorno con todo el historial y los tags
         uses: actions/checkout@v5
         with:
+          ref: ${{ steps.entorno.outputs.rama }}
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
-      - name: Calcular la nueva versión
+      - name: Calcular el nombre de la release
         id: version
+        env:
+          ENTORNO: ${{ inputs.entorno }}
+          PREFIJO: ${{ steps.entorno.outputs.prefijo }}
+          TIPO: ${{ inputs.tipo }}
         run: |
-          ANTERIOR=$(git tag --list 'v*' --sort=-v:refname | head -n1)
-          ANTERIOR=${ANTERIOR:-v0.0.0}
-          IFS=. read -r MAJOR MINOR PATCH <<< "${ANTERIOR#v}"
-          case "${{ inputs.tipo }}" in
-            major) MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR+1)); PATCH=0 ;;
-            *)     PATCH=$((PATCH+1)) ;;
-          esac
-          NUEVA="v${MAJOR}.${MINOR}.${PATCH}"
-          echo "Versión anterior: $ANTERIOR → nueva: $NUEVA"
-          echo "nueva=$NUEVA" >> "$GITHUB_OUTPUT"
+          # Última versión de PRO: solo tags vX.Y.Z exactos
+          ULTIMA_PRO=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          ULTIMA_PRO=${ULTIMA_PRO:-v0.0.0}
+          IFS=. read -r MAJOR MINOR PATCH <<< "${ULTIMA_PRO#v}"
 
+          if [ "$ENTORNO" = "PRO" ]; then
+            case "$TIPO" in
+              major) MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0 ;;
+              minor) MINOR=$((MINOR+1)); PATCH=0 ;;
+              *)     PATCH=$((PATCH+1)) ;;
+            esac
+            NUEVA="v${MAJOR}.${MINOR}.${PATCH}"
+            ANTERIOR="$ULTIMA_PRO"
+          else
+            SIGUIENTE="${MAJOR}.${MINOR}.$((PATCH+1))"
+            N=$(git tag -l "${PREFIJO}-${SIGUIENTE}-*" | wc -l)
+            NUEVA="${PREFIJO}-${SIGUIENTE}-$((N+1))"
+            ANTERIOR=$(git tag -l "${PREFIJO}-*" | sort -V | tail -n1)
+          fi
+
+          # Si no hay release anterior de este entorno, las notas parten de la última de PRO
+          if [ -z "$ANTERIOR" ] || [ "$ANTERIOR" = "v0.0.0" ]; then ANTERIOR="${ULTIMA_PRO/v0.0.0/}"; fi
+
+          echo "Entorno: $ENTORNO | anterior: ${ANTERIOR:-ninguna} → nueva: $NUEVA"
+          echo "nueva=$NUEVA" >> "$GITHUB_OUTPUT"
+          echo "anterior=$ANTERIOR" >> "$GITHUB_OUTPUT"
+
+      # ---------- Solo PRO: subir la versión del pom.xml ----------
       - name: Instalar Java 21 (para Maven)
+        if: inputs.entorno == 'PRO'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
 
-      - name: Subir la versión del pom.xml en master y crear el tag
+      - name: PRO - Subir la versión del pom.xml en master y crear el tag
+        if: inputs.entorno == 'PRO'
         env:
           NUEVA: ${{ steps.version.outputs.nueva }}
         run: |
@@ -69,17 +106,36 @@ jobs:
           git push origin HEAD:master "$NUEVA"
           echo "✅ master en la versión $VERSION y tag $NUEVA creado" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Crear la release
+      # ---------- DSA y PRE: solo el tag, sin tocar el pom ----------
+      - name: DSA/PRE - Crear el tag (sin cambiar el pom.xml)
+        if: inputs.entorno != 'PRO'
+        env:
+          NUEVA: ${{ steps.version.outputs.nueva }}
+        run: |
+          git tag "$NUEVA"
+          git push origin "$NUEVA"
+          echo "✅ Tag $NUEVA creado sobre ${{ steps.entorno.outputs.rama }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Crear la release en GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           NUEVA: ${{ steps.version.outputs.nueva }}
+          ANTERIOR: ${{ steps.version.outputs.anterior }}
+          ENTORNO: ${{ inputs.entorno }}
         run: |
-          gh release create "$NUEVA" \
-            --verify-tag \
-            --title "$NUEVA" \
-            --generate-notes
+          OPCIONES=(--verify-tag --title "$NUEVA ($ENTORNO)" --generate-notes)
+          [ -n "$ANTERIOR" ] && OPCIONES+=(--notes-start-tag "$ANTERIOR")
+          if [ "$ENTORNO" = "PRO" ]; then
+            OPCIONES+=(--latest)
+          else
+            # DSA y PRE son pre-releases: "Latest" siempre señala lo que hay en PRO
+            OPCIONES+=(--prerelease --latest=false)
+          fi
+          gh release create "$NUEVA" "${OPCIONES[@]}"
 
-      - name: Llevar master a develop (y de ahí a desa)
+      # ---------- Solo PRO: llevar la versión a develop (y de ahí a desa) ----------
+      - name: PRO - Llevar master a develop (y de ahí a desa)
+        if: inputs.entorno == 'PRO'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
